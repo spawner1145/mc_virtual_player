@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 
 import mc_scanner
+import mod_inspector
 import win32_driver
 from config_store import config_store
 
@@ -55,6 +56,11 @@ UNIVERSAL_TOOLS: list[dict[str, Any]] = [
     {"name": "list_keybindings", "description": "List all vanilla & mod registered keybindings.", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "category": {"type": "string"}}}},
     {"name": "list_commands", "description": "Inspect available commands (vanilla, server, and mod commands).", "inputSchema": {"type": "object", "properties": {"prefix": {"type": "string"}}}},
     {"name": "inspect_class", "description": "Reflect on any loaded Minecraft/Mod Java class in the live JVM.", "inputSchema": {"type": "object", "properties": {"className": {"type": "string"}, "query": {"type": "string"}}}},
+    {"name": "inspect_mod_jar", "description": "Inspect a mod JAR's packages, gameplay logic classes (items/skills/keybinds/entities/commands), recipes, lang files, data JSONs, and game config files.", "inputSchema": {"type": "object", "properties": {"modId": {"type": "string"}, "includeClasses": {"type": "boolean"}, "classFilter": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["modId"]}},
+    {"name": "read_mod_resource", "description": "Read any internal mod JAR resource (recipe JSON, lang/tooltip JSON, skill/data JSON, guidebook, mixin config) or game config file (prefix 'config/').", "inputSchema": {"type": "object", "properties": {"modId": {"type": "string"}, "resourcePath": {"type": "string"}, "query": {"type": "string"}, "maxChars": {"type": "integer"}}, "required": ["resourcePath"]}},
+    {"name": "search_mod_classes", "description": "Search mod .class files by class name AND JVM constant pool strings/symbols (e.g. find which class implements an item, skill, or keybind).", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "modId": {"type": "string"}, "searchContent": {"type": "boolean"}, "includeInner": {"type": "boolean"}, "limit": {"type": "integer"}}, "required": ["query"]}},
+    {"name": "decompile_mod_class", "description": "Read original local Java source (if available) or decompile a mod .class into clean readable Java source via CFR (cached, with JDK javap fallback) to understand exact gameplay mechanics.", "inputSchema": {"type": "object", "properties": {"className": {"type": "string"}, "modId": {"type": "string"}, "methodFilter": {"type": "string"}, "preferSource": {"type": "boolean"}, "useJavap": {"type": "boolean"}, "maxChars": {"type": "integer"}}, "required": ["className"]}},
+    {"name": "explain_mod_feature", "description": "One-call Mod Usage Dossier: resolves Chinese/English names & tooltips, recipes, data definitions, keybindings, and auto-decompiles the top logic classes for any item/skill/feature.", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "modId": {"type": "string"}, "decompileTopClasses": {"type": "boolean"}, "decompileLimit": {"type": "integer"}, "maxSourceChars": {"type": "integer"}}, "required": ["query"]}},
     {"name": "execute_code", "description": "Execute Groovy 4.0 code inside the live Minecraft JVM (works via Native Mod OR Universal Loader-Agnostic JVM Agent!).", "inputSchema": {"type": "object", "properties": {"code": {"type": "string"}, "onClientThread": {"type": "boolean"}, "timeoutMs": {"type": "integer"}}}},
     {"name": "execute_python", "description": "Execute Python code inside the controller with pre-bound `call(tool, args)`, `win32`, `hwnd`, `bot_cfg`, `state`, and `mods`!", "inputSchema": {"type": "object", "properties": {"code": {"type": "string"}}}},
     {"name": "manage_hooks", "description": "List, enable, disable, remove, or clear Groovy per-tick hooks.", "inputSchema": {"type": "object", "properties": {"action": {"type": "string"}, "name": {"type": "string"}}}},
@@ -167,6 +173,50 @@ class BotAdapter:
                 str(args.get("interfaceName", "")),
                 str(args.get("tool", "")),
                 args.get("arguments") or {},
+            )
+        if tool_name == "inspect_mod_jar":
+            return mod_inspector.inspect_mod_jar(
+                str(args.get("modId", "")),
+                bot_id=self.bot_id,
+                include_classes=bool(args.get("includeClasses", True)),
+                class_filter=str(args.get("classFilter", "")),
+                limit=int(args.get("limit", 120)),
+            )
+        if tool_name == "read_mod_resource":
+            return mod_inspector.read_mod_resource(
+                str(args.get("modId", "")),
+                str(args.get("resourcePath", "")),
+                bot_id=self.bot_id,
+                query=str(args.get("query", "")),
+                max_chars=int(args.get("maxChars", 16000)),
+            )
+        if tool_name == "search_mod_classes":
+            return mod_inspector.search_mod_classes(
+                str(args.get("query", "")),
+                mod_id=str(args.get("modId", "")),
+                bot_id=self.bot_id,
+                search_content=bool(args.get("searchContent", True)),
+                include_inner=bool(args.get("includeInner", False)),
+                limit=int(args.get("limit", 40)),
+            )
+        if tool_name == "decompile_mod_class":
+            return await mod_inspector.decompile_mod_class(
+                str(args.get("className", "")),
+                mod_id=str(args.get("modId", "")),
+                bot_id=self.bot_id,
+                method_filter=str(args.get("methodFilter", "")),
+                prefer_source=bool(args.get("preferSource", True)),
+                use_javap=bool(args.get("useJavap", False)),
+                max_chars=int(args.get("maxChars", 24000)),
+            )
+        if tool_name == "explain_mod_feature":
+            return await mod_inspector.explain_mod_feature(
+                str(args.get("query", "")),
+                mod_id=str(args.get("modId", "")),
+                bot_id=self.bot_id,
+                decompile_top_classes=bool(args.get("decompileTopClasses", True)),
+                decompile_limit=int(args.get("decompileLimit", 2)),
+                max_source_chars=int(args.get("maxSourceChars", 10000)),
             )
         if tool_name == "get_bot_logs":
             return {"ok": True, "botId": self.bot_id, "logs": self.runtime.get_logs(int(args.get("limit", 80)))}

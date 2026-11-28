@@ -737,7 +737,10 @@ function renderModsList(mods) {
           <div class="list-item-title">${name} <code style="color:#93c5fd">(${id})</code> ${loaderTag} ${mcpTag}</div>
           <div class="list-item-sub">v${m.version || "?"} · ${(m.description || "").slice(0, 120)}</div>
         </div>
-        <button class="btn btn-secondary btn-xs" onclick="window._filterMod('${id}')">查注册项</button>
+        <div class="row-gap">
+          <button class="btn btn-secondary btn-xs" onclick="window._filterMod('${id}')">查注册项</button>
+          <button class="btn btn-secondary btn-xs" onclick="window._inspectModSource('${id}')">🔬 源码</button>
+        </div>
       </div>
     `;
   }).join("");
@@ -745,7 +748,15 @@ function renderModsList(mods) {
 
 window._filterMod = (modId) => {
   $("regModIdInput").value = modId;
+  $("modSrcModId").value = modId;
   queryRegistryUI();
+};
+
+window._inspectModSource = async (modId) => {
+  $("modSrcModId").value = modId;
+  $("modSourceOutputPre").textContent = `正在分析模组 JAR: ${modId} ...`;
+  const res = await api("/api/mods/inspect", "POST", { modId, botId: state.selectedBotId, limit: 80 });
+  $("modSourceOutputPre").textContent = JSON.stringify(res, null, 2);
 };
 
 async function refreshModsUI() {
@@ -1197,6 +1208,42 @@ function bindEvents() {
   // Mod & Registry Explorer
   $("btnRefreshMods").onclick = refreshModsUI;
   $("btnQueryReg").onclick = queryRegistryUI;
+  $("btnInspectModJar").onclick = async () => {
+    const modId = $("modSrcModId").value.trim();
+    const classFilter = $("modSrcQuery").value.trim();
+    if (!modId) return toast("请先填入 modId 或点击左侧模组的「源码」按钮");
+    $("modSourceOutputPre").textContent = "正在分析模组 JAR 结构...";
+    const res = await api("/api/mods/inspect", "POST", { modId, classFilter, botId: state.selectedBotId });
+    $("modSourceOutputPre").textContent = JSON.stringify(res, null, 2);
+  };
+  $("btnSearchModClasses").onclick = async () => {
+    const modId = $("modSrcModId").value.trim();
+    const query = $("modSrcQuery").value.trim();
+    if (!query) return toast("请输入搜索关键词（类名或字符串常量）");
+    $("modSourceOutputPre").textContent = "正在扫描类名与字节码常量池...";
+    const res = await api("/api/mods/search-classes", "POST", { modId, query, botId: state.selectedBotId });
+    $("modSourceOutputPre").textContent = JSON.stringify(res, null, 2);
+  };
+  $("btnDecompileClass").onclick = async () => {
+    const modId = $("modSrcModId").value.trim();
+    const className = $("modSrcQuery").value.trim();
+    if (!className) return toast("请输入完整类名或简短类名（如 GunbaiItem）");
+    $("modSourceOutputPre").textContent = "正在反编译 Java 源码（首次使用将自动准备 CFR 反编译器并缓存）...";
+    const res = await api("/api/mods/decompile", "POST", { modId, className, botId: state.selectedBotId });
+    if (res.ok && res.source) {
+      $("modSourceOutputPre").textContent = `// [${res.backend}] ${res.className} (cached=${res.cached})\n\n${res.source}`;
+    } else {
+      $("modSourceOutputPre").textContent = JSON.stringify(res, null, 2);
+    }
+  };
+  $("btnExplainModFeature").onclick = async () => {
+    const modId = $("modSrcModId").value.trim();
+    const query = $("modSrcQuery").value.trim();
+    if (!query) return toast("请输入要理解用法的物品名、中文名、技能或关键词");
+    $("modSourceOutputPre").textContent = "正在汇总翻译/Tooltip/配方/按键并反编译核心逻辑类...";
+    const res = await api("/api/mods/explain", "POST", { modId, query, botId: state.selectedBotId, decompileTopClasses: true });
+    $("modSourceOutputPre").textContent = JSON.stringify(res, null, 2);
+  };
 
   // MCP Debugger & External Interface Federation
   $("mcpToolSelect").onchange = updateSelectedToolDesc;

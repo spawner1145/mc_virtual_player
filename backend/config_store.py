@@ -31,6 +31,7 @@ def default_config() -> dict[str, Any]:
         "java_path": detect_java_executable(),
         "server_port": 3800,
         "global_mode": "human_copilot",
+        "mod_source_dirs": [],
         "llm": {
             "engine": "local_explorer",  # local_explorer | llm | external_mcp
             "base_url": "https://api.openai.com/v1",
@@ -124,7 +125,7 @@ class ConfigStore:
 
     def update_global(self, patch: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
-            for key in ("mc_game_dir", "java_path", "global_mode"):
+            for key in ("mc_game_dir", "java_path", "global_mode", "mod_source_dirs"):
                 if key in patch and patch[key] is not None:
                     self._data[key] = patch[key]
             if isinstance(patch.get("llm"), dict):

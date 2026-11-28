@@ -18,6 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 
 import mc_scanner
+import mod_inspector
 import skin_manager
 from bot_manager import bot_manager
 from config_store import PROJECT_ROOT, config_store
@@ -95,6 +96,71 @@ async def scan_dir(request: Request) -> dict[str, Any]:
     mods = mc_scanner.scan_mods_directory(scan.get("mods_dir"))
     saves = mc_scanner.list_saves(scan.get("saves_dir"))
     return {"ok": True, "mcInfo": scan, "installedMods": mods, "saves": saves}
+
+
+# === Deep Mod JAR, Resource, Bytecode Search & Java Decompilation API ===
+@app.post("/api/mods/inspect")
+async def api_inspect_mod_jar(request: Request) -> dict[str, Any]:
+    body = await request.json()
+    return mod_inspector.inspect_mod_jar(
+        str(body.get("modId", "")),
+        bot_id=body.get("botId"),
+        include_classes=bool(body.get("includeClasses", True)),
+        class_filter=str(body.get("classFilter", "")),
+        limit=int(body.get("limit", 120)),
+    )
+
+
+@app.post("/api/mods/resource")
+async def api_read_mod_resource(request: Request) -> dict[str, Any]:
+    body = await request.json()
+    return mod_inspector.read_mod_resource(
+        str(body.get("modId", "")),
+        str(body.get("resourcePath", "")),
+        bot_id=body.get("botId"),
+        query=str(body.get("query", "")),
+        max_chars=int(body.get("maxChars", 16000)),
+    )
+
+
+@app.post("/api/mods/search-classes")
+async def api_search_mod_classes(request: Request) -> dict[str, Any]:
+    body = await request.json()
+    return mod_inspector.search_mod_classes(
+        str(body.get("query", "")),
+        mod_id=str(body.get("modId", "")),
+        bot_id=body.get("botId"),
+        search_content=bool(body.get("searchContent", True)),
+        include_inner=bool(body.get("includeInner", False)),
+        limit=int(body.get("limit", 40)),
+    )
+
+
+@app.post("/api/mods/decompile")
+async def api_decompile_mod_class(request: Request) -> dict[str, Any]:
+    body = await request.json()
+    return await mod_inspector.decompile_mod_class(
+        str(body.get("className", "")),
+        mod_id=str(body.get("modId", "")),
+        bot_id=body.get("botId"),
+        method_filter=str(body.get("methodFilter", "")),
+        prefer_source=bool(body.get("preferSource", True)),
+        use_javap=bool(body.get("useJavap", False)),
+        max_chars=int(body.get("maxChars", 24000)),
+    )
+
+
+@app.post("/api/mods/explain")
+async def api_explain_mod_feature(request: Request) -> dict[str, Any]:
+    body = await request.json()
+    return await mod_inspector.explain_mod_feature(
+        str(body.get("query", "")),
+        mod_id=str(body.get("modId", "")),
+        bot_id=body.get("botId"),
+        decompile_top_classes=bool(body.get("decompileTopClasses", True)),
+        decompile_limit=int(body.get("decompileLimit", 2)),
+        max_source_chars=int(body.get("maxSourceChars", 10000)),
+    )
 
 
 # === Bot Fleet CRUD & Multi-Open Lifecycle ===

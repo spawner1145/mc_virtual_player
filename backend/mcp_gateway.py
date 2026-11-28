@@ -10,6 +10,7 @@ from bot_manager import bot_manager
 from config_store import config_store
 from delegation_manager import delegation_manager
 import mc_scanner
+import mod_inspector
 from ms_auth import account_store
 from self_iteration import self_iteration_engine
 import skin_manager
@@ -29,8 +30,8 @@ ORCHESTRATOR_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "update_global_config",
-        "description": "Update global launcher config: mc_game_dir, java_path, global_mode, or llm settings.",
-        "inputSchema": {"type": "object", "properties": {"mc_game_dir": {"type": "string"}, "java_path": {"type": "string"}, "global_mode": {"type": "string"}, "llm": {"type": "object"}}},
+        "description": "Update global launcher config: mc_game_dir, java_path, global_mode, mod_source_dirs, or llm settings.",
+        "inputSchema": {"type": "object", "properties": {"mc_game_dir": {"type": "string"}, "java_path": {"type": "string"}, "global_mode": {"type": "string"}, "mod_source_dirs": {"type": "array", "items": {"type": "string"}}, "llm": {"type": "object"}}},
     },
     {
         "name": "scan_mc_directory",
@@ -201,6 +202,31 @@ ORCHESTRATOR_TOOLS: list[dict[str, Any]] = [
         "name": "stop_self_iteration",
         "description": "Stop autonomous MCP self-iteration loop on a bot.",
         "inputSchema": {"type": "object", "properties": {"botId": {"type": "string"}}, "required": ["botId"]},
+    },
+    {
+        "name": "inspect_mod_jar",
+        "description": "Inspect an installed mod JAR's packages, gameplay logic classes, recipes, lang files, data JSONs, and game config files (works even without launching MC).",
+        "inputSchema": {"type": "object", "properties": {"modId": {"type": "string"}, "botId": {"type": "string"}, "includeClasses": {"type": "boolean"}, "classFilter": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["modId"]},
+    },
+    {
+        "name": "read_mod_resource",
+        "description": "Read any internal mod JAR text/JSON resource (recipes, lang/tooltips, guidebooks, skill/data JSONs) or game config file (prefix 'config/').",
+        "inputSchema": {"type": "object", "properties": {"modId": {"type": "string"}, "resourcePath": {"type": "string"}, "botId": {"type": "string"}, "query": {"type": "string"}, "maxChars": {"type": "integer"}}, "required": ["resourcePath"]},
+    },
+    {
+        "name": "search_mod_classes",
+        "description": "Search mod .class files by class name AND JVM constant pool strings/symbols to locate the exact implementation of any item, skill, keybind, or mechanic.",
+        "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "modId": {"type": "string"}, "botId": {"type": "string"}, "searchContent": {"type": "boolean"}, "includeInner": {"type": "boolean"}, "limit": {"type": "integer"}}, "required": ["query"]},
+    },
+    {
+        "name": "decompile_mod_class",
+        "description": "Read local Java source (if available) or decompile a mod .class into clean Java source via CFR (cached, with JDK javap fallback) to understand exact mod usage & mechanics.",
+        "inputSchema": {"type": "object", "properties": {"className": {"type": "string"}, "modId": {"type": "string"}, "botId": {"type": "string"}, "methodFilter": {"type": "string"}, "preferSource": {"type": "boolean"}, "useJavap": {"type": "boolean"}, "maxChars": {"type": "integer"}}, "required": ["className"]},
+    },
+    {
+        "name": "explain_mod_feature",
+        "description": "One-call Mod Usage Dossier: resolves Chinese/English names & tooltips, recipes, data definitions, keybindings, and auto-decompiles top logic classes.",
+        "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "modId": {"type": "string"}, "botId": {"type": "string"}, "decompileTopClasses": {"type": "boolean"}, "decompileLimit": {"type": "integer"}, "maxSourceChars": {"type": "integer"}}, "required": ["query"]},
     },
 ]
 
@@ -468,6 +494,50 @@ async def handle_fleet_mcp_request(req: dict[str, Any]) -> dict[str, Any] | None
                 res = {"ok": True, "skills": sess.list_skills()}
         elif t_name == "step_self_iteration":
             res = await self_iteration_engine.run_single_step(str(t_args.get("botId", "")))
+        elif t_name == "inspect_mod_jar":
+            res = mod_inspector.inspect_mod_jar(
+                str(t_args.get("modId", "")),
+                bot_id=t_args.get("botId"),
+                include_classes=bool(t_args.get("includeClasses", True)),
+                class_filter=str(t_args.get("classFilter", "")),
+                limit=int(t_args.get("limit", 120)),
+            )
+        elif t_name == "read_mod_resource":
+            res = mod_inspector.read_mod_resource(
+                str(t_args.get("modId", "")),
+                str(t_args.get("resourcePath", "")),
+                bot_id=t_args.get("botId"),
+                query=str(t_args.get("query", "")),
+                max_chars=int(t_args.get("maxChars", 16000)),
+            )
+        elif t_name == "search_mod_classes":
+            res = mod_inspector.search_mod_classes(
+                str(t_args.get("query", "")),
+                mod_id=str(t_args.get("modId", "")),
+                bot_id=t_args.get("botId"),
+                search_content=bool(t_args.get("searchContent", True)),
+                include_inner=bool(t_args.get("includeInner", False)),
+                limit=int(t_args.get("limit", 40)),
+            )
+        elif t_name == "decompile_mod_class":
+            res = await mod_inspector.decompile_mod_class(
+                str(t_args.get("className", "")),
+                mod_id=str(t_args.get("modId", "")),
+                bot_id=t_args.get("botId"),
+                method_filter=str(t_args.get("methodFilter", "")),
+                prefer_source=bool(t_args.get("preferSource", True)),
+                use_javap=bool(t_args.get("useJavap", False)),
+                max_chars=int(t_args.get("maxChars", 24000)),
+            )
+        elif t_name == "explain_mod_feature":
+            res = await mod_inspector.explain_mod_feature(
+                str(t_args.get("query", "")),
+                mod_id=str(t_args.get("modId", "")),
+                bot_id=t_args.get("botId"),
+                decompile_top_classes=bool(t_args.get("decompileTopClasses", True)),
+                decompile_limit=int(t_args.get("decompileLimit", 2)),
+                max_source_chars=int(t_args.get("maxSourceChars", 10000)),
+            )
         elif t_name == "delegate_control":
             bid = str(t_args.get("botId", ""))
             res = await delegation_manager.delegate_control(

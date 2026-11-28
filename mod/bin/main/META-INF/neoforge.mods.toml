@@ -1,0 +1,32 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="mcvirtualplayer"
+version="0.1.0"
+displayName="MC Virtual Player"
+authors="mc_virtual_player"
+description='''
+AI-controllable virtual player bridge for Minecraft 1.21.1 NeoForge.
+Exposes HTTP + MCP (JSON-RPC 2.0) interfaces, full player input/action control,
+mod registry/keybind/command introspection, Groovy execute_code, human co-pilot mode,
+and autonomous multi-instance operation.
+'''
+
+[[mixins]]
+config="mcvirtualplayer.mixins.json"
+
+[[dependencies.mcvirtualplayer]]
+modId="neoforge"
+type="required"
+versionRange="[21.1,)"
+ordering="NONE"
+side="CLIENT"
+
+[[dependencies.mcvirtualplayer]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1,1.22)"
+ordering="NONE"
+side="CLIENT"

@@ -303,6 +303,23 @@
               <div id="registryResultsBox" class="scroll-list" style="margin-top:10px;"></div>
             </div>
           </div>
+
+          <div class="card" style="margin-top:12px;">
+            <div class="card-header">
+              <h3>🔬 Mod 源码定位、反编译与用法解析 (全加载器 / 离线可用)</h3>
+              <div class="row-gap">
+                <button id="btnInspectModJar" class="btn btn-secondary btn-xs">📦 结构分析</button>
+                <button id="btnSearchModClasses" class="btn btn-secondary btn-xs">🔎 搜类/字节码</button>
+                <button id="btnDecompileClass" class="btn btn-secondary btn-xs">☕ 反编译源码</button>
+                <button id="btnExplainModFeature" class="btn btn-primary btn-xs">✨ 一键查用法</button>
+              </div>
+            </div>
+            <div class="inline-form" style="margin-bottom:8px;">
+              <input id="modSrcModId" type="text" placeholder="modId (如 es_uchiha_madara，可空)" style="width:185px;" />
+              <input id="modSrcQuery" type="text" placeholder="物品名/中文名/技能词/完整类名 (如 宇智波团扇 或 gunbai)" />
+            </div>
+            <pre id="modSourceOutputPre" class="code-out" style="max-height:360px;">输入 modId 与关键词或完整类名，即可直接解析配方/Tooltip/按键并反编译对应 Java 源码（同步暴露为 MCP 工具 inspect_mod_jar / read_mod_resource / search_mod_classes / decompile_mod_class / explain_mod_feature）。</pre>
+          </div>
         </section>
 
         <!-- Tab 4: Self-Iteration & Skill Library -->
