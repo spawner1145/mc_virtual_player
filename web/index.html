@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MC Virtual Player — 多开虚拟玩家 &amp; MCP 控制中心</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo">MC</div>
+        <div>
+          <h1>MC Virtual Player</h1>
+          <span class="subtitle">Python 跨版本虚拟玩家多开 · 模组接口读取 · Groovy/Python 执行 · MCP 引擎</span>
+        </div>
+      </div>
+
+      <!-- Global Game Directory Bar -->
+      <div class="dir-bar">
+        <label for="mcDirInput">MC 游戏目录</label>
+        <input id="mcDirInput" type="text" placeholder="输入 .minecraft 或 .minecraft\versions\版本目录..." />
+        <select id="versionPicker" title="自动检测到的本地 MC 版本"></select>
+        <button id="btnScanDir" class="btn btn-secondary">扫描目录</button>
+        <span id="mcLoaderBadge" class="badge badge-info">未扫描</span>
+      </div>
+
+      <!-- Prominent Mode Switch -->
+      <div class="mode-switch-box">
+        <span class="mode-label">运行模式</span>
+        <div class="segmented" id="modeSegmented">
+          <button data-mode="human_copilot" class="seg-btn active" title="真人与 AI/MCP 同时协同操作">🤝 真人介入</button>
+          <button data-mode="lazy_mcp" class="seg-btn" title="纯被动 MCP 待机模式：平时待机零 AI 调用，仅按 Agent 对话指令行动，做完即停">😴 懒控制</button>
+          <button data-mode="self_iterate" class="seg-btn" title="自主循环调用 MCP + LLM 持续探索与沉淀技能">🔄 自我迭代</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <!-- Left Sidebar: Multi-Open Bot Fleet -->
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <h2>虚拟玩家多开队列</h2>
+          <button id="btnAddBot" class="btn btn-primary btn-sm">+ 新增 Bot</button>
+        </div>
+        <div class="fleet-actions">
+          <button id="btnLaunchAll" class="btn btn-success btn-sm">▶ 全部启动</button>
+          <button id="btnStopAll" class="btn btn-danger btn-sm">■ 全部停止</button>
+          <button id="btnTileWindows" class="btn btn-secondary btn-sm" title="使用 Win32 API 自动平铺所有多开 MC 窗口">⊞ 平铺窗口</button>
+        </div>
+
+        <div id="botList" class="bot-list"></div>
+
+        <!-- Quick Bot Interface Selector -->
+        <div class="sidebar-card">
+          <h3>🤖 一键接入 AI Agent (MCP)</h3>
+          <div class="form-row">
+            <label>目标作用域</label>
+            <select id="ifaceScopeSelect"></select>
+          </div>
+          <div class="form-row">
+            <label>Agent 接入格式</label>
+            <select id="mcpPresetSelect">
+              <option value="http_json">Cursor / Windsurf / Cline / 通用 (HTTP JSON)</option>
+              <option value="stdio_json">Claude Desktop / 通用 Stdio (命令桥接)</option>
+              <option value="claude_cli">Claude Code CLI (一键命令)</option>
+              <option value="sse_json">SSE 客户端 (Cherry Studio / SSE JSON)</option>
+              <option value="agent_prompt">发给 AI 的接入说明提示词 (Prompt)</option>
+            </select>
+          </div>
+          <div class="endpoint-copy-box">
+            <code id="selectedEndpointUrl">-</code>
+            <button id="btnCopyEndpoint" class="btn btn-secondary btn-xs">复制URL</button>
+          </div>
+          <button id="btnCopyMcpJson" class="btn btn-primary btn-sm full-width" style="margin-top:8px;">📋 一键复制 Agent MCP 配置</button>
+        </div>
+      </aside>
+
+      <!-- Main Right Area -->
+      <main class="main-panel">
+        <!-- Selected Bot Banner -->
+        <section class="bot-banner" id="botBanner">
+          <div class="bot-banner-left">
+            <div class="status-dot" id="selStatusDot"></div>
+            <div>
+              <div class="banner-title-row">
+                <h2 id="selBotTitle">选择左侧 Bot</h2>
+                <span id="selAdapterBadge" class="badge">auto</span>
+                <span id="selModeBadge" class="badge badge-copilot">human_copilot</span>
+              </div>
+              <div class="banner-meta" id="selBotMeta">PID: - · Port: - · 状态: 未运行</div>
+            </div>
+          </div>
+          <div class="bot-banner-actions">
+            <button id="btnQuickCopyMcp" class="btn btn-primary" title="一键复制当前 Bot 的 MCP 接入配置给外部 AI Agent">📋 一键复制 MCP</button>
+            <button id="btnLaunchBot" class="btn btn-success">▶ 启动客户端</button>
+            <button id="btnStopBot" class="btn btn-danger">■ 停止</button>
+            <button id="btnFocusWin" class="btn btn-secondary">⌖ 置顶窗口</button>
+            <button id="btnDeleteBot" class="btn btn-danger-outline btn-sm" title="删除当前 Bot（双击确认）">🗑 删除 Bot</button>
+          </div>
+        </section>
+
+        <!-- Mode Context Strip (Human Co-Pilot OR Self-Iteration) -->
+        <section class="mode-strip" id="humanModeStrip">
+          <div class="strip-title">🤝 真人介入模式 (Human Co-Pilot + MCP)</div>
+          <div class="strip-controls">
+            <label>人机协同策略</label>
+            <select id="humanPolicySelect">
+              <option value="assist_merge">协同增强 (玩家与 AI 同时操作合并输入)</option>
+              <option value="yield_on_human">真人优先 (玩家操作时 AI 自动让权)</option>
+              <option value="ai_full">AI 全接管</option>
+            </select>
+            <label>让权缓冲(ms)</label>
+            <input id="humanYieldInput" type="number" min="0" max="15000" step="100" value="1500" style="width:82px" />
+            <label class="checkbox-inline"><input id="preventGrabCheck" type="checkbox" /> 禁止抢占鼠标(多开推荐)</label>
+            <button id="btnApplyModePolicy" class="btn btn-primary btn-sm">应用策略</button>
+            <span id="humanActivityBadge" class="badge">人类空闲: -</span>
+          </div>
+        </section>
+
+        <section class="mode-strip mode-strip-lazy hidden" id="lazyModeStrip">
+          <div class="strip-title">😴 懒控制模式 (纯 MCP 按需待机 · 零主动 AI 轮询 · 不抢鼠标)</div>
+          <div class="strip-controls">
+            <span id="lazyStatusBadge" class="badge badge-lazy">💤 待机中 — 等待外部 Agent 发指令</span>
+            <button id="btnLazyStandby" class="btn btn-secondary btn-sm" title="立即停止一切移动/动作并回归待机">💤 立即待机</button>
+            <button id="btnLazyCopyMcp" class="btn btn-primary btn-sm">📋 复制 MCP 接入 Agent</button>
+          </div>
+        </section>
+
+        <section class="mode-strip mode-strip-iter hidden" id="selfIterModeStrip">
+          <div class="strip-title">🔄 自我迭代模式 (MCP Autonomous Loop)</div>
+          <div class="strip-controls">
+            <select id="iterEngineSelect">
+              <option value="local_explorer">本地内置 MCP 自主迭代 (免 Key)</option>
+              <option value="llm">OpenAI 兼容 LLM + MCP 工具调用</option>
+              <option value="external_mcp">外部 MCP Agent 接管记录</option>
+            </select>
+            <input id="iterGoalInput" type="text" placeholder="输入自我迭代目标，如：探索模组技能并编写自动闪避 Groovy Hook..." style="flex:1;min-width:240px;" />
+            <button id="btnIterStart" class="btn btn-success btn-sm">▶ 开始迭代</button>
+            <button id="btnIterStep" class="btn btn-secondary btn-sm">⏭ 单步</button>
+            <button id="btnIterStop" class="btn btn-danger btn-sm">■ 暂停</button>
+          </div>
+        </section>
+
+        <section class="mode-strip mode-strip-delegate hidden" id="delegateActiveStrip">
+          <div class="strip-title" id="delegateStripTitle">🛰️ 已交接子代理控制中</div>
+          <div class="strip-controls">
+            <span id="delegateStatsBadge" class="badge badge-online">Steps: 0</span>
+            <button id="btnDelegatePause" class="btn btn-secondary btn-xs">⏸ 暂停子代理</button>
+            <button id="btnDelegateResume" class="btn btn-success btn-xs hidden">▶ 恢复子代理</button>
+            <button id="btnDelegateRevoke" class="btn btn-danger btn-xs">⛔ 收回主控制权</button>
+          </div>
+        </section>
+
+        <!-- Navigation Tabs -->
+        <nav class="tabs" id="mainTabs">
+          <button class="tab active" data-tab="control">🎮 操控 &amp; 实时画面</button>
+          <button class="tab" data-tab="code">⚡ Groovy / Python 执行</button>
+          <button class="tab" data-tab="mods">🧩 模组 &amp; 注册表</button>
+          <button class="tab" data-tab="iterate">🔄 自我迭代 &amp; 技能库</button>
+          <button class="tab" data-tab="mcp">🔌 MCP 接口 &amp; 调试</button>
+          <button class="tab" data-tab="settings">⚙ Bot 实例配置</button>
+          <button class="tab" data-tab="logs">📜 实时日志</button>
+        </nav>
+
+        <!-- Tab 1: Control & Live Vision -->
+        <section class="tab-pane active" id="tab-control">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <h3>实时玩家状态 &amp; 快速操作</h3>
+                <button id="btnRefreshState" class="btn btn-secondary btn-xs">刷新状态</button>
+              </div>
+              <div id="telemetryGrid" class="telemetry-grid"></div>
+
+              <div class="divider"></div>
+              <div class="inline-form">
+                <input id="serverAddrInput" type="text" placeholder="服务器地址，如 127.0.0.1:25565" />
+                <button id="btnConnectServer" class="btn btn-primary btn-sm">加入服务器</button>
+                <button id="btnDisconnect" class="btn btn-secondary btn-sm">断开</button>
+                <button id="btnOpenLanOffline" class="btn btn-success btn-sm" title="对局域网开放当前单人世界并自动关闭正版验证，允许全部多开离线 Bot 直接加入">🌐 离线局域网</button>
+              </div>
+              <div class="inline-form" style="margin-top:8px;">
+                <input id="chatInput" type="text" placeholder="发送聊天消息或 /指令..." />
+                <button id="btnSendChat" class="btn btn-primary btn-sm">发送</button>
+              </div>
+
+              <div class="divider"></div>
+              <div class="pad-row">
+                <div class="wasd-pad">
+                  <div></div>
+                  <button class="btn btn-secondary pad-btn" data-move="0,1,0">W</button>
+                  <div></div>
+                  <button class="btn btn-secondary pad-btn" data-move="1,0,0">A</button>
+                  <button class="btn btn-secondary pad-btn" data-move="0,-1,0">S</button>
+                  <button class="btn btn-secondary pad-btn" data-move="-1,0,0">D</button>
+                </div>
+                <div class="quick-actions">
+                  <button class="btn btn-secondary btn-sm" id="btnActJump">跳跃</button>
+                  <button class="btn btn-secondary btn-sm" id="btnActAttack">左键攻击</button>
+                  <button class="btn btn-secondary btn-sm" id="btnActUse">右键使用</button>
+                  <button class="btn btn-secondary btn-sm" id="btnActInv">打开背包</button>
+                  <button class="btn btn-secondary btn-sm" id="btnActRespawn">重生</button>
+                  <button class="btn btn-danger btn-sm" id="btnActStop">急停</button>
+                </div>
+              </div>
+
+              <div class="hotbar-row" id="hotbarRow"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>实时画面捕获 (Framebuffer / Win32)</h3>
+                <div class="row-gap">
+                  <label class="checkbox-inline"><input id="autoShotCheck" type="checkbox" /> 自动刷新</label>
+                  <button id="btnCaptureShot" class="btn btn-primary btn-xs">📷 截屏</button>
+                </div>
+              </div>
+              <div class="screenshot-box" id="screenshotBox">
+                <div class="placeholder">点击“截屏”获取当前 Bot 的游戏实时画面</div>
+              </div>
+              <div class="card-header" style="margin-top:12px;">
+                <h3>附近实体 / 最近聊天</h3>
+                <button id="btnScanEntities" class="btn btn-secondary btn-xs">扫描实体</button>
+              </div>
+              <pre id="quickResultPre" class="code-out small-out">等待操作...</pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab 2: Groovy & Python execute_code Studio -->
+        <section class="tab-pane" id="tab-code">
+          <div class="card">
+            <div class="card-header">
+              <div class="row-gap">
+                <h3>代码执行引擎 (execute_code)</h3>
+                <select id="codeLangSelect">
+                  <option value="groovy">Groovy 4.0 (直接运行在 MC JVM 内)</option>
+                  <option value="python">Python 3 (跨版本控制器环境)</option>
+                </select>
+                <select id="codeTemplateSelect">
+                  <option value="">— 选择预设模板 —</option>
+                  <option value="groovy_status">Groovy: 读取玩家、坐标与已加载模组</option>
+                  <option value="groovy_registry">Groovy: 搜索所有非原版(模组)物品注册表</option>
+                  <option value="groovy_hook">Groovy: 注册每 20 tick 自动检测血量 Hook</option>
+                  <option value="groovy_keybinds">Groovy: 列出并触发模组自定义按键</option>
+                  <option value="python_patrol">Python: 跨版本通用截屏 + 模组巡检脚本</option>
+                </select>
+              </div>
+              <div class="row-gap">
+                <input id="skillNameInput" type="text" placeholder="技能名称(保存用)" style="width:150px;" />
+                <button id="btnSaveSkill" class="btn btn-secondary btn-sm">💾 保存为技能</button>
+                <button id="btnRunCode" class="btn btn-primary btn-sm">▶ 执行代码</button>
+              </div>
+            </div>
+            <p class="hint" id="codeHint">
+              Groovy 预绑定变量: <code>mc</code>, <code>player</code>, <code>level</code>, <code>screen</code>, <code>api</code>, <code>input</code>, <code>nav</code>, <code>mods</code>, <code>registries</code>, <code>state</code>(持久), <code>hooks</code>(每 tick 钩子)
+            </p>
+            <textarea id="codeEditor" class="code-editor" spellcheck="false"></textarea>
+            <div class="card-header" style="margin-top:10px;">
+              <h3>执行结果 &amp; Stdout</h3>
+              <button id="btnListHooks" class="btn btn-secondary btn-xs">查看 Groovy Tick Hooks</button>
+            </div>
+            <pre id="codeOutputPre" class="code-out">尚未执行代码。</pre>
+          </div>
+        </section>
+
+        <!-- Tab 3: Mod & Registry Explorer -->
+        <section class="tab-pane" id="tab-mods">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <h3>已加载 / 已安装模组 (全加载器兼容)</h3>
+                <button id="btnRefreshMods" class="btn btn-secondary btn-xs">刷新模组</button>
+              </div>
+              <div id="modListBox" class="scroll-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>模组注册表 &amp; 按键 &amp; 类反射探测</h3>
+                <button id="btnQueryReg" class="btn btn-primary btn-xs">查询</button>
+              </div>
+              <div class="inline-form">
+                <select id="regTypeSelect">
+                  <option value="item">物品 (item)</option>
+                  <option value="block">方块 (block)</option>
+                  <option value="entity_type">实体 (entity_type)</option>
+                  <option value="mob_effect">药水效果 (mob_effect)</option>
+                  <option value="enchantment">附魔 (enchantment)</option>
+                  <option value="attribute">属性 (attribute)</option>
+                  <option value="menu">容器菜单 (menu)</option>
+                  <option value="recipe">配方 (recipe)</option>
+                  <option value="list_registries">全部注册表列表</option>
+                  <option value="__keybindings">全部按键绑定 (KeyMappings)</option>
+                  <option value="__commands">全部指令树 (Brigadier)</option>
+                </select>
+                <input id="regModIdInput" type="text" placeholder="modId过滤(可选)" style="width:130px;" />
+                <input id="regQueryInput" type="text" placeholder="关键词搜索..." />
+              </div>
+              <div id="registryResultsBox" class="scroll-list" style="margin-top:10px;"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab 4: Self-Iteration & Skill Library -->
+        <section class="tab-pane" id="tab-iterate">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <h3>自我迭代 LLM &amp; 循环参数</h3>
+                <button id="btnSaveLlm" class="btn btn-primary btn-xs">保存 LLM 配置</button>
+              </div>
+              <div class="form-grid">
+                <div class="form-row">
+                  <label>Base URL (OpenAI 兼容)</label>
+                  <input id="llmBaseUrl" type="text" placeholder="https://api.openai.com/v1" />
+                </div>
+                <div class="form-row">
+                  <label>Model</label>
+                  <input id="llmModel" type="text" placeholder="gpt-4o-mini / deepseek-chat / qwen2.5" />
+                </div>
+                <div class="form-row">
+                  <label>API Key</label>
+                  <input id="llmApiKey" type="password" placeholder="sk-..." />
+                </div>
+                <div class="form-row">
+                  <label>最大步数 / 间隔(秒)</label>
+                  <div class="row-gap">
+                    <input id="llmMaxSteps" type="number" value="30" style="width:90px" />
+                    <input id="llmDelaySec" type="number" step="0.5" value="3.0" style="width:90px" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="divider"></div>
+              <div class="card-header">
+                <h3>迭代时间线 (Observe → Plan → MCP Act → Reflect)</h3>
+                <button id="btnRefreshIter" class="btn btn-secondary btn-xs">刷新</button>
+              </div>
+              <div id="iterTimeline" class="scroll-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>沉淀的技能库 (Groovy / Python Skills)</h3>
+              </div>
+              <div id="skillListBox" class="scroll-list" style="max-height:260px;"></div>
+
+              <div class="divider"></div>
+              <div class="card-header">
+                <h3>情景记忆 (Episodic Memory)</h3>
+              </div>
+              <pre id="iterMemoryPre" class="code-out small-out">{}</pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab 5: MCP Interface & External Integrations -->
+        <section class="tab-pane" id="tab-mcp">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <h3>🤖 一键复制接入 AI Agent (MCP)</h3>
+                <button id="btnCopyMcpConfig2" class="btn btn-primary btn-sm">📋 一键复制</button>
+              </div>
+              <div class="preset-pills" id="mcpPresetPills">
+                <button class="pill active" data-preset="http_json">Cursor / Windsurf / Cline (HTTP)</button>
+                <button class="pill" data-preset="stdio_json">Claude Desktop / 通用 Stdio</button>
+                <button class="pill" data-preset="claude_cli">Claude Code CLI</button>
+                <button class="pill" data-preset="sse_json">SSE 客户端</button>
+                <button class="pill" data-preset="agent_prompt">发给 AI 的提示词</button>
+              </div>
+              <p id="mcpPresetHint" class="hint" style="margin-top:6px;"></p>
+              <pre id="mcpConfigPreview" class="code-out" style="max-height:220px;"></pre>
+
+              <div class="divider"></div>
+              <div class="card-header">
+                <h3>聚合外部模组接口 (如 photon-mcp / axiom-mcp)</h3>
+                <button id="btnProbeExt" class="btn btn-secondary btn-xs">探测外部接口</button>
+              </div>
+              <div class="inline-form">
+                <input id="extNameInput" type="text" placeholder="名称，如 photon" style="width:120px" />
+                <input id="extUrlInput" type="text" placeholder="MCP URL，如 http://127.0.0.1:25590/mcp" />
+                <button id="btnAddExtIface" class="btn btn-primary btn-sm">添加</button>
+              </div>
+              <div id="extIfaceList" class="scroll-list" style="max-height:180px;margin-top:8px;"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>交互式 MCP 工具调试器</h3>
+                <button id="btnInvokeTool" class="btn btn-primary btn-xs">▶ 调用工具</button>
+              </div>
+              <div class="form-row">
+                <label>选择工具 (<span id="toolCountLabel">0</span> 个可用)</label>
+                <select id="mcpToolSelect"></select>
+              </div>
+              <p id="mcpToolDesc" class="hint"></p>
+              <div class="form-row">
+                <label>参数 (JSON)</label>
+                <textarea id="mcpToolArgs" class="code-editor" style="height:110px;">{}</textarea>
+              </div>
+              <pre id="mcpToolResultPre" class="code-out small-out">选择工具并点击调用...</pre>
+            </div>
+          </div>
+
+          <!-- Sub-Agent / RL Proxy Delegation Control Panel -->
+          <div class="card" style="margin-top:12px;">
+            <div class="card-header">
+              <h3>🛰️ MCP 子代理 / 强化学习代理交接 (Master Agent 保持总控权)</h3>
+              <div class="row-gap">
+                <button id="btnRefreshDelegation" class="btn btn-secondary btn-xs">刷新状态</button>
+                <button id="btnStartDelegationUi" class="btn btn-primary btn-xs">🚀 发起代理交接</button>
+                <button id="btnRevokeDelegationUi" class="btn btn-danger btn-xs">⛔ 吊销并收回</button>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div>
+                <div class="form-grid">
+                  <div class="form-row">
+                    <label>子代理名称</label>
+                    <input id="delNameInput" type="text" value="rl_trainer" />
+                  </div>
+                  <div class="form-row">
+                    <label>代理类型</label>
+                    <select id="delTypeSelect">
+                      <option value="mcp_token">mcp_token (签发受限子代理 MCP 代理端点)</option>
+                      <option value="http_policy">http_policy (高频连接外部强化学习 HTTP 策略服务)</option>
+                      <option value="python_worker">python_worker (托管内嵌 Python 策略循环)</option>
+                    </select>
+                  </div>
+                  <div class="form-row">
+                    <label>交接时自动切换模式</label>
+                    <select id="delModeSelect">
+                      <option value="self_iterate">self_iterate (自我迭代/训练态)</option>
+                      <option value="lazy_mcp">lazy_mcp (保持懒控制态)</option>
+                      <option value="">不改变当前模式</option>
+                    </select>
+                  </div>
+                  <div class="form-row">
+                    <label>步进间隔 (ms，RL 可设 100ms)</label>
+                    <input id="delIntervalInput" type="number" value="250" min="50" />
+                  </div>
+                </div>
+                <div class="form-row">
+                  <label>外部 RL/策略 HTTP Endpoint (仅 http_policy 需要)</label>
+                  <input id="delEndpointInput" type="text" placeholder="http://127.0.0.1:9000/step" />
+                </div>
+                <div class="form-row">
+                  <label>子代理 Python 策略代码 (仅 python_worker 需要)</label>
+                  <textarea id="delPyCodeInput" class="code-editor" style="height:90px;">def step(obs, call, state, params):
+    state["n"] = state.get("n", 0) + 1
+    return {"reward": 0.1, "metrics": {"ticks": state["n"]}, "note": f"step #{state['n']}"}</textarea>
+                </div>
+              </div>
+              <div>
+                <div class="form-row">
+                  <label>当前子代理 MCP 代理地址 (可直接交给外部 RL/子 Agent)</label>
+                  <div class="endpoint-copy-box">
+                    <code id="delegateProxyUrl">尚未签发代理交接</code>
+                    <button id="btnCopyDelegateUrl" class="btn btn-secondary btn-xs">复制</button>
+                  </div>
+                </div>
+                <pre id="delegateStatusPre" class="code-out" style="max-height:220px;">当前无活跃子代理（主 Agent / 用户全权掌握）</pre>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab 6: Bot Instance Config (Auth + Skin + Isolation) -->
+        <section class="tab-pane" id="tab-settings">
+          <div class="card">
+            <div class="card-header">
+              <h3>当前 Bot 实例配置 (多开隔离 &amp; 账号绑定)</h3>
+              <div class="row-gap">
+                <button id="btnDeleteBotSettings" class="btn btn-danger-outline btn-sm">🗑 删除此 Bot</button>
+                <button id="btnSaveBotCfg" class="btn btn-primary btn-sm">💾 保存 Bot 配置</button>
+              </div>
+            </div>
+            <div class="form-grid-3">
+              <div class="form-row">
+                <label>显示名称</label>
+                <input id="cfgBotName" type="text" />
+              </div>
+              <div class="form-row">
+                <label>账号登录方式</label>
+                <select id="cfgAuthType">
+                  <option value="offline">离线模式 (Offline UUID，适合无限多开)</option>
+                  <option value="microsoft">正版微软账号 (可进正版服与正版局域网)</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label>绑定正版账号 (选正版模式时生效)</label>
+                <select id="cfgAccountSelect">
+                  <option value="">— 请先在下方登录正版账号 —</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label>游戏内用户名 (离线模式自定义 / 正版自动同步)</label>
+                <input id="cfgUsername" type="text" />
+              </div>
+              <div class="form-row">
+                <label>独立接口端口 (多开请错开)</label>
+                <input id="cfgPort" type="number" />
+              </div>
+              <div class="form-row">
+                <label>接管驱动模式 (跨版本核心)</label>
+                <select id="cfgAdapterMode">
+                  <option value="auto">auto (自动选择最佳通道)</option>
+                  <option value="universal_agent">universal_agent (全版本通用 JVM Agent + Groovy)</option>
+                  <option value="neoforge_mod">neoforge_mod (NeoForge 1.21.1 原生 Mixin 加速)</option>
+                  <option value="python_only">python_only (零注入纯 Python Win32/日志驱动)</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label>自动加入服务器 (可留空)</label>
+                <input id="cfgServerAddr" type="text" placeholder="127.0.0.1:25565" />
+              </div>
+              <div class="form-row">
+                <label>独立 MC 目录覆盖 (留空用全局，可混开不同版本)</label>
+                <input id="cfgGameDirOverride" type="text" placeholder="留空使用顶部全局游戏目录" />
+              </div>
+              <div class="form-row">
+                <label>内存分配 (MB)</label>
+                <input id="cfgRamMb" type="number" value="3072" />
+              </div>
+              <div class="form-row">
+                <label>窗口尺寸 (宽 x 高)</label>
+                <div class="row-gap">
+                  <input id="cfgWinW" type="number" value="960" style="width:90px" />
+                  <input id="cfgWinH" type="number" value="540" style="width:90px" />
+                </div>
+              </div>
+              <div class="form-row">
+                <label>多开排除模组 (逗号分隔关键词，避免端口冲突)</label>
+                <input id="cfgDisabledMods" type="text" placeholder="例如: photon-mcp" />
+              </div>
+            </div>
+            <div class="row-gap" style="margin-top:12px;">
+              <label class="checkbox-inline"><input id="cfgMuteSound" type="checkbox" /> 静音启动 (多开推荐)</label>
+              <label class="checkbox-inline"><input id="cfgBgActive" type="checkbox" /> 允许后台窗口持续响应 AI 控制</label>
+            </div>
+          </div>
+
+          <div class="grid-2" style="margin-top:12px;">
+            <!-- Skin Configuration Card -->
+            <div class="card">
+              <div class="card-header">
+                <h3>🎨 Bot 独立皮肤配置 (自定义 PNG / 正版皮肤拉取)</h3>
+                <button id="btnClearSkin" class="btn btn-danger-outline btn-xs">清除皮肤</button>
+              </div>
+              <div class="skin-panel">
+                <div class="skin-preview-box" id="skinPreviewBox">
+                  <span class="placeholder">默认皮肤</span>
+                </div>
+                <div class="skin-controls">
+                  <div class="row-gap">
+                    <label class="btn btn-primary btn-sm" style="cursor:pointer;">
+                      📁 上传皮肤 PNG
+                      <input id="skinFileInput" type="file" accept="image/png" class="hidden" />
+                    </label>
+                    <select id="skinModelSelect">
+                      <option value="classic">粗臂 (Classic / Steve)</option>
+                      <option value="slim">细臂 (Slim / Alex)</option>
+                    </select>
+                  </div>
+                  <div class="inline-form" style="margin-top:8px;">
+                    <input id="skinMojangNameInput" type="text" placeholder="或输入正版玩家 ID 一键拉取皮肤..." />
+                    <button id="btnFetchMojangSkin" class="btn btn-secondary btn-sm">拉取皮肤</button>
+                  </div>
+                  <p id="skinStatusHint" class="hint" style="margin-top:8px;">
+                    上传或拉取后，所有通过本工具启动的客户端自动互相可见；也兼容 CustomSkinLoader 接口。
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Microsoft Official Account Manager Card -->
+            <div class="card">
+              <div class="card-header">
+                <h3>🔐 正版微软账号池 (支持自动续期 Token)</h3>
+                <button id="btnRefreshAccounts" class="btn btn-secondary btn-xs">刷新列表</button>
+              </div>
+              <p class="hint">
+                步骤 1：点击下方打开微软官方登录页完成登录 → 浏览器跳转到空白页后复制地址栏完整 URL（含 <code>code=</code>）→ 粘贴到输入框完成绑定。
+              </p>
+              <div class="row-gap" style="margin-bottom:8px;">
+                <button id="btnOpenMsLogin" class="btn btn-primary btn-sm">🌐 打开微软官方登录页</button>
+                <button id="btnCopyMsLoginUrl" class="btn btn-secondary btn-xs">复制登录链接</button>
+              </div>
+              <div class="inline-form">
+                <input id="msCodeOrUrlInput" type="text" placeholder="粘贴登录后的完整跳转网址 (含 ?code=...) 或授权码" />
+                <button id="btnCompleteMsLogin" class="btn btn-success btn-sm">完成正版登录</button>
+              </div>
+              <div id="authAccountList" class="scroll-list" style="max-height:160px;margin-top:10px;"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab 7: Live Logs -->
+        <section class="tab-pane" id="tab-logs">
+          <div class="card">
+            <div class="card-header">
+              <h3>客户端实时输出日志</h3>
+              <button id="btnRefreshLogs" class="btn btn-secondary btn-xs">刷新日志</button>
+            </div>
+            <pre id="logsPre" class="code-out logs-out">暂无日志（启动客户端后实时显示）</pre>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

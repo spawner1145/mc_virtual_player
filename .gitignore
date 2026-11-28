@@ -1,0 +1,46 @@
+# === Runtime Data, Credentials & Local Instances (DO NOT COMMIT!) ===
+# Contains Microsoft OAuth tokens (accounts.json), LLM API keys (config.json),
+# local paths, per-bot skins, episodic memory, and saved skills.
+data/
+instances/
+.env
+.env.*
+
+# === Python ===
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# === Java / Gradle / Build Artifacts ===
+mod/build/
+mod/.gradle/
+mod/run/
+agent/build/
+agent/dist/
+*.jar
+*.class
+hs_err_pid*.log
+replay_pid*.log
+
+# === Logs & Temp ===
+*.log
+logs/
+crash-reports/
+tmp/
+*.tmp
+
+# === IDE & OS ===
+.vscode/
+.idea/
+*.iml
+*.swp
+.DS_Store
+Thumbs.db
+Desktop.ini
